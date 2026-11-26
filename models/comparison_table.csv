@@ -1,0 +1,4 @@
+Model,Accuracy,Precision,Recall,F1-Score
+KNN,96.88%,96.90%,96.88%,96.87%
+Random Forest,97.08%,97.08%,97.08%,97.08%
+CNN,99.41%,99.41%,99.41%,99.41%
