@@ -201,14 +201,86 @@ elif page == "🔍 Digit Recognition":
     rf_model = load_rf_model()
     cnn_model = load_cnn_model()
 
-    models_ready = knn_model is not None and rf_model is not None and cnn_model is not None
+    available_options = []
+    if cnn_model is not None:
+        available_options.append("CNN (Recommended)")
+    if knn_model is not None:
+        available_options.append("KNN")
+    if rf_model is not None:
+        available_options.append("Random Forest")
+    if len(available_options) > 1:
+        available_options.append("All Models")
+
+    models_ready = len(available_options) > 0
     if not models_ready:
-        st.warning("⚠️ One or more models are not trained yet. Run `python train_all.py` first.")
-        missing = []
-        if knn_model is None: missing.append("KNN")
-        if rf_model is None: missing.append("Random Forest")
-        if cnn_model is None: missing.append("CNN")
-        st.error(f"Missing: {', '.join(missing)}")
+        st.error("⚠️ No trained models found. Run `python train_all.py` first.")
+    elif knn_model is None or rf_model is None:
+        missing = [name for name, m in [("KNN", knn_model), ("Random Forest", rf_model)] if m is None]
+        st.info(f"ℹ️ Cloud/lightweight mode: **CNN** is active. ({', '.join(missing)} binaries >100MB are excluded from Git; run `python train_all.py` locally to enable them.)")
+
+    def render_prediction(pil_image, selected_model, target_col):
+        with st.spinner("Processing image..."):
+            img_flat, img_cnn, img_norm = preprocess_uploaded_image(pil_image)
+
+        with target_col:
+            st.markdown("### Preprocessed Image (28×28)")
+            fig, ax = plt.subplots(figsize=(3, 3))
+            ax.imshow(img_norm, cmap='gray')
+            ax.axis('off')
+            ax.set_title("MNIST Format", fontsize=10)
+            st.pyplot(fig)
+            plt.close()
+
+            if selected_model == "CNN (Recommended)":
+                proba = cnn_model.predict(img_cnn, verbose=0)[0]
+                pred = int(np.argmax(proba))
+                probas = {"CNN": proba.tolist()}
+            elif selected_model == "KNN":
+                pred = int(knn_model.predict(img_flat)[0])
+                proba = knn_model.predict_proba(img_flat)[0]
+                probas = {"KNN": proba.tolist()}
+            elif selected_model == "Random Forest":
+                pred = int(rf_model.predict(img_flat)[0])
+                proba = rf_model.predict_proba(img_flat)[0]
+                probas = {"Random Forest": proba.tolist()}
+            else:
+                probas = {}
+                if cnn_model is not None:
+                    cnn_proba = cnn_model.predict(img_cnn, verbose=0)[0]
+                    pred = int(np.argmax(cnn_proba))
+                    proba = cnn_proba
+                    probas["CNN"] = cnn_proba.tolist()
+                if knn_model is not None:
+                    knn_p = knn_model.predict_proba(img_flat)[0]
+                    if "CNN" not in probas:
+                        pred = int(np.argmax(knn_p))
+                        proba = knn_p
+                    probas["KNN"] = knn_p.tolist()
+                if rf_model is not None:
+                    rf_p = rf_model.predict_proba(img_flat)[0]
+                    if "CNN" not in probas and "KNN" not in probas:
+                        pred = int(np.argmax(rf_p))
+                        proba = rf_p
+                    probas["Random Forest"] = rf_p.tolist()
+
+            st.markdown(f"""
+            <div class="prediction-box">
+                <div class="prediction-digit">{pred}</div>
+                <div class="prediction-label">Predicted Digit</div>
+                <div style="margin-top: 0.5rem; font-size: 1rem;">
+                    Confidence: {max(proba)*100:.1f}%
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            st.markdown("### 📊 Probability Distribution")
+            for model_name, model_proba in probas.items():
+                st.markdown(f"**{model_name}**")
+                proba_df = pd.DataFrame({
+                    "Digit": list(range(10)),
+                    "Probability": model_proba
+                })
+                st.bar_chart(proba_df.set_index("Digit"), use_container_width=True)
 
     tab1, tab2 = st.tabs(["📁 Upload Image", "✏️ Draw Digit"])
 
@@ -228,66 +300,13 @@ elif page == "🔍 Digit Recognition":
 
                 select_model = st.selectbox(
                     "Select model for prediction",
-                    ["CNN (Recommended)", "KNN", "Random Forest", "All Models"],
+                    available_options if models_ready else ["No models available"],
                     key="upload_model"
                 )
 
                 if st.button("🔮 Predict Digit", key="predict_upload", type="primary"):
                     if models_ready:
-                        with st.spinner("Processing image..."):
-                            img_flat, img_cnn, img_norm = preprocess_uploaded_image(pil_img)
-
-                        with col2:
-                            st.markdown("### Preprocessed Image (28×28)")
-                            fig, ax = plt.subplots(figsize=(3, 3))
-                            ax.imshow(img_norm, cmap='gray')
-                            ax.axis('off')
-                            ax.set_title("MNIST Format", fontsize=10)
-                            st.pyplot(fig)
-                            plt.close()
-
-                            if select_model == "CNN (Recommended)":
-                                proba = cnn_model.predict(img_cnn, verbose=0)[0]
-                                pred = int(np.argmax(proba))
-                                probas = {"CNN": proba.tolist()}
-                            elif select_model == "KNN":
-                                pred = int(knn_model.predict(img_flat)[0])
-                                proba = knn_model.predict_proba(img_flat)[0]
-                                probas = {"KNN": proba.tolist()}
-                            elif select_model == "Random Forest":
-                                pred = int(rf_model.predict(img_flat)[0])
-                                proba = rf_model.predict_proba(img_flat)[0]
-                                probas = {"Random Forest": proba.tolist()}
-                            else:
-                                # All models
-                                cnn_proba = cnn_model.predict(img_cnn, verbose=0)[0]
-                                pred = int(np.argmax(cnn_proba))
-                                proba = cnn_proba
-                                probas = {
-                                    "CNN": cnn_proba.tolist(),
-                                    "KNN": knn_model.predict_proba(img_flat)[0].tolist(),
-                                    "Random Forest": rf_model.predict_proba(img_flat)[0].tolist(),
-                                }
-
-                            # Display prediction
-                            st.markdown(f"""
-                            <div class="prediction-box">
-                                <div class="prediction-digit">{pred}</div>
-                                <div class="prediction-label">Predicted Digit</div>
-                                <div style="margin-top: 0.5rem; font-size: 1rem;">
-                                    Confidence: {max(proba)*100:.1f}%
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
-
-                            st.markdown("### 📊 Probability Distribution")
-                            for model_name, model_proba in probas.items():
-                                st.markdown(f"**{model_name}**")
-                                proba_df = pd.DataFrame({
-                                    "Digit": list(range(10)),
-                                    "Probability": model_proba
-                                })
-                                st.bar_chart(proba_df.set_index("Digit"), use_container_width=True)
+                        render_prediction(pil_img, select_model, col2)
                     else:
                         st.error("Models not loaded. Please train them first.")
 
@@ -313,64 +332,15 @@ elif page == "🔍 Digit Recognition":
 
                 draw_model = st.selectbox(
                     "Select model",
-                    ["CNN (Recommended)", "KNN", "Random Forest", "All Models"],
+                    available_options if models_ready else ["No models available"],
                     key="draw_model"
                 )
 
                 if st.button("🔮 Predict Drawn Digit", key="predict_draw", type="primary"):
                     if canvas_result.image_data is not None and models_ready:
-                        with col2:
-                            canvas_array = canvas_result.image_data.astype(np.uint8)
-                            pil_canvas = Image.fromarray(canvas_array)
-                            img_flat, img_cnn, img_norm = preprocess_uploaded_image(pil_canvas)
-
-                            st.markdown("### Preprocessed (28×28)")
-                            fig, ax = plt.subplots(figsize=(3, 3))
-                            ax.imshow(img_norm, cmap='gray')
-                            ax.axis('off')
-                            st.pyplot(fig)
-                            plt.close()
-
-                            if draw_model == "CNN (Recommended)":
-                                proba = cnn_model.predict(img_cnn, verbose=0)[0]
-                                pred = int(np.argmax(proba))
-                                probas = {"CNN": proba.tolist()}
-                            elif draw_model == "KNN":
-                                pred = int(knn_model.predict(img_flat)[0])
-                                proba = knn_model.predict_proba(img_flat)[0]
-                                probas = {"KNN": proba.tolist()}
-                            elif draw_model == "Random Forest":
-                                pred = int(rf_model.predict(img_flat)[0])
-                                proba = rf_model.predict_proba(img_flat)[0]
-                                probas = {"Random Forest": proba.tolist()}
-                            else:
-                                cnn_proba = cnn_model.predict(img_cnn, verbose=0)[0]
-                                pred = int(np.argmax(cnn_proba))
-                                proba = cnn_proba
-                                probas = {
-                                    "CNN": cnn_proba.tolist(),
-                                    "KNN": knn_model.predict_proba(img_flat)[0].tolist(),
-                                    "Random Forest": rf_model.predict_proba(img_flat)[0].tolist(),
-                                }
-
-                            st.markdown(f"""
-                            <div class="prediction-box">
-                                <div class="prediction-digit">{pred}</div>
-                                <div class="prediction-label">Predicted Digit</div>
-                                <div style="margin-top: 0.5rem; font-size: 1rem;">
-                                    Confidence: {max(proba)*100:.1f}%
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
-
-                            st.markdown("### 📊 Probability Distribution")
-                            for model_name, model_proba in probas.items():
-                                st.markdown(f"**{model_name}**")
-                                proba_df = pd.DataFrame({
-                                    "Digit": list(range(10)),
-                                    "Probability": model_proba
-                                })
-                                st.bar_chart(proba_df.set_index("Digit"), use_container_width=True)
+                        canvas_array = canvas_result.image_data.astype(np.uint8)
+                        pil_canvas = Image.fromarray(canvas_array)
+                        render_prediction(pil_canvas, draw_model, col2)
                     elif canvas_result.image_data is None:
                         st.warning("Please draw a digit first.")
                     else:

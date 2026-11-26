@@ -1,6 +1,6 @@
-# Models (large binary files - download/train locally)
+# Large classical ML binaries (>100MB) - train locally with python train_all.py
 models/*.pkl
-models/*.keras
+models/cnn_best.keras
 models/*.h5
 
 # Python cache
