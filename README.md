@@ -203,6 +203,12 @@ Open `http://localhost:8501` in your browser.
 
 ---
 
+## 📸 Screenshots
+
+![Streamlit Digit Recognition Demo](notebooks/streamlit_prediction_demo.png)
+
+---
+
 ## 🔮 Future Improvements
 
 1. **Data Augmentation** — Random rotations, shifts, and zoom during CNN training to improve real-world handwriting generalisation.
